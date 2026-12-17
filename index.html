@@ -1,0 +1,1192 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>小豬勇者回家記 3D</title>
+  <style>
+    /* 讓全螢幕 3D 畫布填滿視窗且不出現捲軸 */
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #1b2238;
+      font-family: "Microsoft JhengHei", "PingFang TC", sans-serif;
+      user-select: none;
+    }
+
+    /* 3D 畫布可拖曳調整視角 */
+    canvas {
+      display: block;
+      cursor: grab;
+    }
+    canvas:active {
+      cursor: grabbing;
+    }
+
+    /* 左上角狀態列 */
+    #hud {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      z-index: 10;
+      background: rgba(18, 22, 36, 0.72);
+      color: #fff;
+      padding: 12px 18px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(6px);
+      line-height: 1.5;
+    }
+
+    #hud .score {
+      font-size: 19px;
+      font-weight: bold;
+      color: #ffe066;
+    }
+
+    #hud .sub {
+      font-size: 13px;
+      color: #cbd5e1;
+      margin-top: 2px;
+    }
+
+    /* 中上方答題回饋 */
+    #feedback {
+      position: fixed;
+      top: 16%;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 15;
+      font-size: 32px;
+      font-weight: bold;
+      text-shadow: 0 3px 14px rgba(0, 0, 0, 0.75);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+      text-align: center;
+    }
+
+    /* 開始與結算共用置中卡片 */
+    .overlay-panel {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(10, 14, 26, 0.68);
+      backdrop-filter: blur(4px);
+    }
+
+    .card {
+      width: min(560px, 90vw);
+      background: #fffaf0;
+      color: #26211d;
+      border-radius: 20px;
+      padding: 28px 30px;
+      box-shadow: 0 18px 45px rgba(0, 0, 0, 0.45);
+      text-align: center;
+    }
+
+    .card h1 {
+      margin: 0 0 10px;
+      font-size: 34px;
+      color: #c84b31;
+    }
+
+    .card p {
+      margin: 8px 0 18px;
+      font-size: 17px;
+      line-height: 1.65;
+      color: #3f3730;
+    }
+
+    .btn-primary {
+      background: #e06d53;
+      color: #fff;
+      border: none;
+      border-radius: 12px;
+      padding: 13px 28px;
+      font-size: 20px;
+      font-weight: bold;
+      cursor: pointer;
+      box-shadow: 0 5px 0 #9e432f;
+      transition: transform 0.08s ease, background 0.15s ease;
+    }
+
+    .btn-primary:hover {
+      background: #eb7c63;
+    }
+
+    .btn-primary:active {
+      transform: translateY(3px);
+      box-shadow: 0 2px 0 #9e432f;
+    }
+
+    /* 小狗關主問答彈窗 */
+    #quiz-panel {
+      display: none;
+    }
+
+    .guard-tag {
+      display: inline-block;
+      background: #ffe8b3;
+      color: #6b4400;
+      font-weight: bold;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 14px;
+      margin-bottom: 10px;
+    }
+
+    .question-text {
+      font-size: 23px;
+      font-weight: bold;
+      margin: 8px 0 20px;
+      color: #1e1b18;
+      text-align: left;
+    }
+
+    .opt-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .opt-btn {
+      width: 100%;
+      text-align: left;
+      padding: 14px 18px;
+      font-size: 18px;
+      background: #f3ece0;
+      color: #26211d;
+      border: 2px solid #d6c7b2;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .opt-btn:hover {
+      background: #ffe09e;
+      border-color: #d4942a;
+      transform: translateX(4px);
+    }
+
+    #end-panel {
+      display: none;
+    }
+
+    .encouragement {
+      background: #e9f7ec;
+      border-left: 5px solid #3c9d57;
+      padding: 14px 16px;
+      border-radius: 10px;
+      font-size: 18px;
+      color: #1f4d2b;
+      margin: 16px 0 22px;
+      text-align: left;
+    }
+
+    .encouragement.caught {
+      background: #fdecec;
+      border-left-color: #d63031;
+      color: #6b1d1d;
+    }
+  </style>
+
+  <!-- 載入 Three.js 核心模組 -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- 遊戲狀態 HUD -->
+  <div id="hud">
+    <div class="score" id="score-text">答對題數：0 / 3</div>
+    <div class="sub" id="time-text">時段：早晨｜← → / A D 移動｜滑鼠拖曳轉視角</div>
+    <div class="sub" id="q-source">題庫：載入中...</div>
+  </div>
+
+  <!-- 答對／答錯提示 -->
+  <div id="feedback"></div>
+
+  <!-- 開始畫面 -->
+  <div class="overlay-panel" id="title-panel">
+    <div class="card">
+      <h1>小豬勇者回家記 3D</h1>
+      <p>
+        你扮演勇敢的小豬勇者，從早晨一路走到夜晚！<br />
+        路上有 <strong>3 位小狗關主</strong> 擋路出題：<strong>答錯就直接重新開始</strong>，答對才放煙火並讓路！<br />
+        同時小心身後的大野狼，被追到也會直接遊戲結束，趕快衝回溫暖的小屋吧！
+      </p>
+      <button class="btn-primary" id="start-btn">開始 3D 冒險</button>
+    </div>
+  </div>
+
+  <!-- 關主問答彈窗 -->
+  <div class="overlay-panel" id="quiz-panel">
+    <div class="card">
+      <div class="guard-tag" id="guard-badge">柴犬隊長擋住了去路</div>
+      <div class="question-text" id="question-text">題目載入中...</div>
+      <div class="opt-list">
+        <button class="opt-btn" data-key="A" id="opt-a">A. </button>
+        <button class="opt-btn" data-key="B" id="opt-b">B. </button>
+        <button class="opt-btn" data-key="C" id="opt-c">C. </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 結算畫面 -->
+  <div class="overlay-panel" id="end-panel">
+    <div class="card">
+      <h1 id="end-title">安全回到溫暖的家！</h1>
+      <p id="end-score" style="font-size: 22px; font-weight: bold; color: #2b2623;">本局成績：0 / 3 題</p>
+      <div class="encouragement" id="end-message">鼓勵的話</div>
+      <button class="btn-primary" id="restart-btn">重新開始</button>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    // ======================================================
+    // 1. 題庫讀取與隨機抽題（優先讀 questions.csv，失敗用內建題庫）
+    // ======================================================
+    const BUILTIN_QUESTIONS = [
+      { question: '3 + 5 等於多少？', optA: '6', optB: '8', optC: '9', answer: 'B' },
+      { question: '太陽每天從哪裡升起？', optA: '東邊', optB: '西邊', optC: '北邊', answer: 'A' },
+      { question: '過馬路看到紅燈應該怎麼做？', optA: '跑過去', optB: '停下來等', optC: '閉眼睛走', answer: 'B' },
+      { question: '10 減去 4 等於多少？', optA: '5', optB: '6', optC: '7', answer: 'B' },
+      { question: '下雨天出門要帶什麼比較不會淋濕？', optA: '雨傘', optB: '墨鏡', optC: '球拍', answer: 'A' },
+      { question: '一年總共有幾個月？', optA: '10 個月', optB: '12 個月', optC: '14 個月', answer: 'B' },
+      { question: '哪一種動物會「汪汪」叫？', optA: '小貓', optB: '小鴨', optC: '小狗', answer: 'C' },
+      { question: '睡覺前要記得做什麼事才能保護牙齒？', optA: '吃糖果', optB: '刷牙', optC: '喝汽水', answer: 'B' }
+    ];
+
+    let questionPool = [...BUILTIN_QUESTIONS];
+    let roundQuestions = [];
+
+    function parseCSV(text) {
+      const lines = text.trim().split(/\r?\n/);
+      if (lines.length < 2) return [];
+      const headers = lines[0].split(',').map((h) => h.trim());
+      const qIdx = headers.indexOf('question');
+      const aIdx = headers.indexOf('optA');
+      const bIdx = headers.indexOf('optB');
+      const cIdx = headers.indexOf('optC');
+      const ansIdx = headers.indexOf('answer');
+      if ([qIdx, aIdx, bIdx, cIdx, ansIdx].some((idx) => idx === -1)) return [];
+
+      const rows = [];
+      for (let i = 1; i < lines.length; i++) {
+        const cols = lines[i].match(/(".*?"|[^",\s]+)(?=\s*,|\s*$)/g) || lines[i].split(',');
+        const clean = (v) => (v || '').replace(/^"|"$/g, '').trim();
+        const question = clean(cols[qIdx]);
+        const optA = clean(cols[aIdx]);
+        const optB = clean(cols[bIdx]);
+        const optC = clean(cols[cIdx]);
+        const answer = clean(cols[ansIdx]).toUpperCase();
+        if (question && optA && optB && optC && ['A', 'B', 'C'].includes(answer)) {
+          rows.push({ question, optA, optB, optC, answer });
+        }
+      }
+      return rows;
+    }
+
+    async function tryLoadExternalCSV() {
+      const qSourceEl = document.getElementById('q-source');
+      try {
+        const res = await fetch('questions.csv', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const csvText = await res.text();
+        const parsed = parseCSV(csvText);
+        if (parsed.length > 0) {
+          questionPool = parsed;
+          qSourceEl.textContent = `題庫：已載入 questions.csv（共 ${parsed.length} 題）`;
+          pickThreeQuestions();
+          return;
+        }
+      } catch (e) {
+        // 無法讀取 CSV 時保留內建題庫
+      }
+      qSourceEl.textContent = `題庫：內建隨機題庫（共 ${questionPool.length} 題）`;
+      pickThreeQuestions();
+    }
+
+    function pickThreeQuestions() {
+      const copy = [...questionPool];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      roundQuestions = copy.slice(0, Math.min(3, copy.length));
+    }
+
+    // ======================================================
+    // 2. Three.js 3D 場景、燈光與小鎮街道環境
+    // ======================================================
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x87ceeb, 0.0095);
+
+    const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 240);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.body.appendChild(renderer.domElement);
+
+    const hemiLight = new THREE.HemisphereLight(0xfff6d6, 0x3d5a36, 0.95);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfff0c2, 1.5);
+    dirLight.position.set(14, 24, 16);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(2048, 2048);
+    const d = 32;
+    dirLight.shadow.camera.left = -d;
+    dirLight.shadow.camera.right = d;
+    dirLight.shadow.camera.top = d;
+    dirLight.shadow.camera.bottom = -d;
+    scene.add(dirLight);
+
+    const lightningLight = new THREE.PointLight(0xfff59d, 0, 65);
+    lightningLight.position.set(0, 14, 4);
+    scene.add(lightningLight);
+
+    const START_X = -6;
+    const HOME_X = 94;
+
+    // 大片草地
+    const groundMat = new THREE.MeshStandardMaterial({ color: 0x5ca453, roughness: 0.92 });
+    const ground = new THREE.Mesh(new THREE.BoxGeometry(170, 1.5, 90), groundMat);
+    ground.position.set(45, -0.75, -8);
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // 主幹道柏油路與中線標記（小豬走的路線）
+    const roadMat = new THREE.MeshStandardMaterial({ color: 0x3f4652, roughness: 0.88 });
+    const mainRoad = new THREE.Mesh(new THREE.BoxGeometry(155, 0.08, 5.2), roadMat);
+    mainRoad.position.set(45, 0.02, 0);
+    mainRoad.receiveShadow = true;
+    scene.add(mainRoad);
+
+    const stripeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    for (let x = -14; x <= 106; x += 4.2) {
+      const dash = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.02, 0.16), stripeMat);
+      dash.position.set(x, 0.065, 0);
+      scene.add(dash);
+    }
+
+    // 路旁人行道與交叉支線馬路（讓街道有立體十字路口與支巷）
+    const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0xd6cfc2, roughness: 0.85 });
+    const sidewalkBack = new THREE.Mesh(new THREE.BoxGeometry(155, 0.14, 2.2), sidewalkMat);
+    sidewalkBack.position.set(45, 0.05, -3.7);
+    sidewalkBack.receiveShadow = true;
+    scene.add(sidewalkBack);
+
+    const sidewalkFront = new THREE.Mesh(new THREE.BoxGeometry(155, 0.14, 1.6), sidewalkMat);
+    sidewalkFront.position.set(45, 0.05, 3.4);
+    sidewalkFront.receiveShadow = true;
+    scene.add(sidewalkFront);
+
+    // 交叉馬路位置（避開三位關主 x=24, 52, 78 與終點 x=94）
+    const crossRoadXs = [8, 38, 65];
+    const zebraMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+
+    crossRoadXs.forEach((cx) => {
+      // 往後方延伸的支線馬路
+      const branchBack = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.07, 26), roadMat);
+      branchBack.position.set(cx, 0.018, -15.5);
+      branchBack.receiveShadow = true;
+      scene.add(branchBack);
+
+      // 支線道路中央虛線
+      for (let z = -6.5; z >= -25; z -= 3.6) {
+        const bDash = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.02, 1.5), stripeMat);
+        bDash.position.set(cx, 0.06, z);
+        scene.add(bDash);
+      }
+
+      // 主路兩側斑馬線
+      for (let offset = -1.6; offset <= 1.6; offset += 0.8) {
+        const z1 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.025, 1.4), zebraMat);
+        z1.position.set(cx + offset, 0.065, -2.6);
+        const z2 = z1.clone();
+        z2.position.z = 2.6;
+        scene.add(z1, z2);
+      }
+    });
+
+    // 路旁立體路燈（夜晚燈泡會亮起）
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.4, roughness: 0.5 });
+    const lampBulbMat = new THREE.MeshStandardMaterial({
+      color: 0xfffbeb,
+      emissive: 0xffd166,
+      emissiveIntensity: 0.25
+    });
+    const streetLamps = [];
+
+    for (let x = -4; x <= 88; x += 14) {
+      const lampGroup = new THREE.Group();
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 4.2, 8), poleMat);
+      pole.position.y = 2.1;
+      pole.castShadow = true;
+      lampGroup.add(pole);
+
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.08, 0.08), poleMat);
+      arm.position.set(0.45, 4.2, 0);
+      lampGroup.add(arm);
+
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), lampBulbMat);
+      bulb.position.set(0.95, 4.05, 0);
+      lampGroup.add(bulb);
+
+      lampGroup.position.set(x, 0.1, -3.1);
+      scene.add(lampGroup);
+      streetLamps.push(lampGroup);
+    }
+
+    // 路旁立體樹木（避開交叉馬路與房子位置）
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6e472b, roughness: 0.9 });
+    const foliageMat = new THREE.MeshStandardMaterial({ color: 0x3b873e, roughness: 0.8 });
+    for (let x = -10; x <= 96; x += 7) {
+      const nearCrossRoad = crossRoadXs.some((cx) => Math.abs(x - cx) < 3.5);
+      const nearHome = Math.abs(x - HOME_X) < 5;
+      if (nearCrossRoad || nearHome) continue;
+
+      const zPos = (Math.abs(x) % 14 === 0) ? 5.2 : -5.6;
+      const tree = new THREE.Group();
+
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 2.2, 8), trunkMat);
+      trunk.position.y = 1.1;
+      trunk.castShadow = true;
+      tree.add(trunk);
+
+      const crown1 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.45, 1), foliageMat);
+      crown1.position.y = 2.8;
+      crown1.castShadow = true;
+      tree.add(crown1);
+
+      const crown2 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.05, 1), foliageMat);
+      crown2.position.set(0.55, 2.3, 0.35);
+      crown2.castShadow = true;
+      tree.add(crown2);
+
+      tree.position.set(x, 0, zPos);
+      scene.add(tree);
+    }
+
+    // 共用窗戶材質（隨日夜漸變發光亮度）
+    const townWindowMat = new THREE.MeshStandardMaterial({
+      color: 0xfff3a1,
+      emissive: 0xffb703,
+      emissiveIntensity: 0.35
+    });
+
+    // 建造多樣化的 3D 街道房子（不同牆色、屋頂色、大小與雙層/單層造型）
+    function createTownHouse({ width, height, depth, wallColor, roofColor, hasSecondFloor = false }) {
+      const hGroup = new THREE.Group();
+      const wMat = new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.78 });
+      const rMat = new THREE.MeshStandardMaterial({ color: roofColor, roughness: 0.72 });
+      const dMat = new THREE.MeshStandardMaterial({ color: 0x7a4423, roughness: 0.85 });
+
+      const body = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), wMat);
+      body.position.y = height / 2;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      hGroup.add(body);
+
+      // 屋頂（四面錐形或斜頂）
+      const roofH = Math.max(1.5, width * 0.42);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(width, depth) * 0.78, roofH, 4), rMat);
+      roof.position.y = height + roofH / 2;
+      roof.rotation.y = Math.PI / 4;
+      roof.castShadow = true;
+      hGroup.add(roof);
+
+      // 門口與窗戶
+      const door = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.85, 0.16), dMat);
+      door.position.set(-width * 0.22, 0.925, depth / 2 + 0.08);
+      hGroup.add(door);
+
+      const winGeo = new THREE.BoxGeometry(0.95, 0.95, 0.16);
+      const win1 = new THREE.Mesh(winGeo, townWindowMat);
+      win1.position.set(width * 0.22, height * 0.55, depth / 2 + 0.08);
+      hGroup.add(win1);
+
+      if (hasSecondFloor) {
+        const win2 = new THREE.Mesh(winGeo, townWindowMat);
+        win2.position.set(-width * 0.22, height * 0.75, depth / 2 + 0.08);
+        const win3 = new THREE.Mesh(winGeo, townWindowMat);
+        win3.position.set(width * 0.22, height * 0.75, depth / 2 + 0.08);
+        hGroup.add(win2, win3);
+      }
+
+      return hGroup;
+    }
+
+    // 在主街後方與交叉馬路兩側擺放多棟 3D 房子
+    const townHousesSpec = [
+      { x: -12, z: -8.5, w: 4.8, h: 3.4, d: 4.4, wall: 0xfde68a, roof: 0xb45309, twoStory: false },
+      { x: 1,   z: -9.0, w: 5.4, h: 4.8, d: 4.6, wall: 0xe0f2fe, roof: 0x2563eb, twoStory: true },
+      { x: 16,  z: -8.5, w: 4.6, h: 3.2, d: 4.2, wall: 0xffedd5, roof: 0xdc2626, twoStory: false },
+      { x: 31,  z: -9.2, w: 5.8, h: 5.0, d: 4.8, wall: 0xf3e8ff, roof: 0x7c3aed, twoStory: true },
+      { x: 45,  z: -8.5, w: 4.8, h: 3.6, d: 4.4, wall: 0xdcfce7, roof: 0x15803d, twoStory: false },
+      { x: 58,  z: -9.0, w: 5.2, h: 4.5, d: 4.5, wall: 0xfef3c7, roof: 0xc2410c, twoStory: true },
+      { x: 71,  z: -8.6, w: 4.7, h: 3.3, d: 4.2, wall: 0xffe4e6, roof: 0xbe123c, twoStory: false },
+      // 交叉支線馬路旁的街區房子
+      { x: 3.5,  z: -16.5, w: 5.0, h: 4.0, d: 4.5, wall: 0xf1f5f9, roof: 0x475569, twoStory: true },
+      { x: 12.5, z: -17.0, w: 4.6, h: 3.2, d: 4.2, wall: 0xfef08a, roof: 0xca8a04, twoStory: false },
+      { x: 42.5, z: -16.8, w: 5.4, h: 4.4, d: 4.6, wall: 0xdbeafe, roof: 0x1d4ed8, twoStory: true },
+      { x: 69.5, z: -16.5, w: 4.8, h: 3.5, d: 4.4, wall: 0xfce7f3, roof: 0xdb2777, twoStory: false }
+    ];
+
+    townHousesSpec.forEach((spec) => {
+      const h = createTownHouse({
+        width: spec.w,
+        height: spec.h,
+        depth: spec.d,
+        wallColor: spec.wall,
+        roofColor: spec.roof,
+        hasSecondFloor: spec.twoStory
+      });
+      h.position.set(spec.x, 0.1, spec.z);
+      scene.add(h);
+    });
+
+    // 終點：小豬勇者自己的 3D 溫暖小屋（紅色屋頂＋專屬暖燈）
+    const houseGroup = createTownHouse({
+      width: 5.8,
+      height: 4.2,
+      depth: 4.8,
+      wallColor: 0xf5deb3,
+      roofColor: 0xc84b31,
+      hasSecondFloor: true
+    });
+    const houseLight = new THREE.PointLight(0xffbe3b, 1.2, 15);
+    houseLight.position.set(0, 2.5, 3.4);
+    houseGroup.add(houseLight);
+    houseGroup.position.set(HOME_X, 0.1, -6.2);
+    scene.add(houseGroup);
+
+    // ======================================================
+    // 3. 3D 角色建模：小豬勇者、小狗關主、大野狼
+    // ======================================================
+    function createPigHero() {
+      const root = new THREE.Group();
+      const bodyPivot = new THREE.Group();
+      root.add(bodyPivot);
+
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0xffb5c2, roughness: 0.55 });
+      const snoutMat = new THREE.MeshStandardMaterial({ color: 0xff8fa3, roughness: 0.5 });
+      const capeMat = new THREE.MeshStandardMaterial({ color: 0xd9383a, roughness: 0.65, side: THREE.DoubleSide });
+      const darkMat = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.4 });
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0x8d5524, roughness: 0.8 });
+      const bladeMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.3, roughness: 0.4 });
+
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.95, 24, 20), skinMat);
+      body.scale.set(1.22, 0.96, 0.95);
+      body.position.y = 1.15;
+      body.castShadow = true;
+      bodyPivot.add(body);
+
+      const snout = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.4, 0.35, 16), snoutMat);
+      snout.rotation.z = -Math.PI / 2;
+      snout.position.set(1.12, 1.22, 0);
+      snout.castShadow = true;
+      bodyPivot.add(snout);
+
+      const nostrilL = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), darkMat);
+      nostrilL.position.set(1.3, 1.25, 0.12);
+      const nostrilR = nostrilL.clone();
+      nostrilR.position.z = -0.12;
+      bodyPivot.add(nostrilL, nostrilR);
+
+      const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 10), darkMat);
+      eyeL.position.set(0.75, 1.52, 0.42);
+      const eyeR = eyeL.clone();
+      eyeR.position.z = -0.42;
+      bodyPivot.add(eyeL, eyeR);
+
+      const earGeo = new THREE.ConeGeometry(0.28, 0.52, 12);
+      const earL = new THREE.Mesh(earGeo, snoutMat);
+      earL.position.set(0.35, 2.02, 0.48);
+      earL.rotation.set(0.35, 0, -0.35);
+      earL.castShadow = true;
+
+      const earR = earL.clone();
+      earR.position.z = -0.48;
+      earR.rotation.x = -0.35;
+      bodyPivot.add(earL, earR);
+
+      const cape = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.15, 4, 4), capeMat);
+      cape.position.set(-0.78, 1.25, 0);
+      cape.rotation.y = -Math.PI / 2;
+      cape.rotation.x = 0.25;
+      cape.castShadow = true;
+      bodyPivot.add(cape);
+
+      const hilt = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.42, 0.12), woodMat);
+      hilt.position.set(0.45, 1.05, 0.85);
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.95, 0.22), bladeMat);
+      blade.position.set(0.68, 1.38, 0.85);
+      blade.rotation.z = -0.55;
+      blade.castShadow = true;
+      bodyPivot.add(hilt, blade);
+
+      const legGeo = new THREE.CylinderGeometry(0.17, 0.15, 0.55, 12);
+      const legFL = new THREE.Mesh(legGeo, snoutMat);
+      legFL.position.set(0.52, 0.28, 0.42);
+      legFL.castShadow = true;
+      const legFR = legFL.clone();
+      legFR.position.z = -0.42;
+      const legBL = legFL.clone();
+      legBL.position.x = -0.52;
+      const legBR = legFL.clone();
+      legBR.position.set(-0.52, 0.28, -0.42);
+      bodyPivot.add(legFL, legFR, legBL, legBR);
+
+      return { root, bodyPivot, legs: [legFL, legFR, legBL, legBR] };
+    }
+
+    function createDogGuard(colorHex) {
+      const group = new THREE.Group();
+      const furMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.65 });
+      const bellyMat = new THREE.MeshStandardMaterial({ color: 0xfff8eb, roughness: 0.75 });
+      const darkMat = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.4 });
+      const collarMat = new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.5 });
+
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.68, 1.35, 16), furMat);
+      torso.position.y = 0.95;
+      torso.castShadow = true;
+      group.add(torso);
+
+      const chest = new THREE.Mesh(new THREE.SphereGeometry(0.54, 14, 12), bellyMat);
+      chest.scale.set(0.85, 1.05, 0.65);
+      chest.position.set(0, 0.95, 0.34);
+      group.add(chest);
+
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.08, 10, 20), collarMat);
+      collar.rotation.x = Math.PI / 2;
+      collar.position.y = 1.62;
+      group.add(collar);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.68, 18, 16), furMat);
+      head.position.y = 2.15;
+      head.castShadow = true;
+      group.add(head);
+
+      const muzzle = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.34, 0.44), bellyMat);
+      muzzle.position.set(0, 2.02, 0.65);
+      group.add(muzzle);
+
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), darkMat);
+      nose.position.set(0, 2.12, 0.88);
+      group.add(nose);
+
+      const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), darkMat);
+      eyeL.position.set(0.24, 2.26, 0.58);
+      const eyeR = eyeL.clone();
+      eyeR.position.x = -0.24;
+      group.add(eyeL, eyeR);
+
+      const earGeo = new THREE.BoxGeometry(0.24, 0.65, 0.32);
+      const earL = new THREE.Mesh(earGeo, furMat);
+      earL.position.set(0.66, 1.95, 0.05);
+      earL.rotation.z = 0.25;
+      earL.castShadow = true;
+      const earR = earL.clone();
+      earR.position.x = -0.66;
+      earR.rotation.z = -0.25;
+      group.add(earL, earR);
+
+      const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 0.75, 10), furMat);
+      tail.position.set(0, 1.1, -0.78);
+      tail.rotation.x = -0.6;
+      group.add(tail);
+
+      const footGeo = new THREE.CylinderGeometry(0.2, 0.22, 0.35, 12);
+      const footL = new THREE.Mesh(footGeo, furMat);
+      footL.position.set(0.32, 0.18, 0.12);
+      const footR = footL.clone();
+      footR.position.x = -0.32;
+      group.add(footL, footR);
+
+      return { group, tail };
+    }
+
+    function createBigWolf() {
+      const root = new THREE.Group();
+      const wolfMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.75 });
+      const bellyMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.8 });
+      const eyeMat = new THREE.MeshStandardMaterial({ color: 0xff2e2e, emissive: 0xd90429, emissiveIntensity: 0.7 });
+      const darkMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.4 });
+
+      const body = new THREE.Mesh(new THREE.SphereGeometry(1.15, 22, 18), wolfMat);
+      body.scale.set(1.45, 0.95, 0.92);
+      body.position.set(0, 1.25, 0);
+      body.castShadow = true;
+      root.add(body);
+
+      const underbelly = new THREE.Mesh(new THREE.SphereGeometry(0.92, 16, 14), bellyMat);
+      underbelly.scale.set(1.3, 0.72, 0.78);
+      underbelly.position.set(0.1, 0.95, 0);
+      root.add(underbelly);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.76, 18, 16), wolfMat);
+      head.scale.set(1.15, 0.95, 0.92);
+      head.position.set(1.35, 1.75, 0);
+      head.castShadow = true;
+      root.add(head);
+
+      const snout = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.85, 12), wolfMat);
+      snout.rotation.z = -Math.PI / 2;
+      snout.position.set(2.12, 1.65, 0);
+      snout.castShadow = true;
+      root.add(snout);
+
+      const noseTip = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 10), darkMat);
+      noseTip.position.set(2.52, 1.72, 0);
+      root.add(noseTip);
+
+      const earGeo = new THREE.ConeGeometry(0.24, 0.68, 10);
+      const earL = new THREE.Mesh(earGeo, wolfMat);
+      earL.position.set(1.15, 2.52, 0.36);
+      earL.rotation.x = 0.2;
+      earL.castShadow = true;
+      const earR = earL.clone();
+      earR.position.z = -0.36;
+      earR.rotation.x = -0.2;
+      root.add(earL, earR);
+
+      const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 10), eyeMat);
+      eyeL.position.set(1.85, 1.92, 0.34);
+      const eyeR = eyeL.clone();
+      eyeR.position.z = -0.34;
+      root.add(eyeL, eyeR);
+
+      const tail = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.45, 12), wolfMat);
+      tail.rotation.z = Math.PI * 0.35;
+      tail.position.set(-1.85, 1.45, 0);
+      tail.castShadow = true;
+      root.add(tail);
+
+      const legGeo = new THREE.CylinderGeometry(0.2, 0.16, 0.95, 12);
+      const legFL = new THREE.Mesh(legGeo, wolfMat);
+      legFL.position.set(0.85, 0.48, 0.48);
+      legFL.castShadow = true;
+      const legFR = legFL.clone();
+      legFR.position.z = -0.48;
+      const legBL = legFL.clone();
+      legBL.position.x = -0.85;
+      const legBR = legFL.clone();
+      legBR.position.set(-0.85, 0.48, -0.48);
+      root.add(legFL, legFR, legBL, legBR);
+
+      return { root, tail, legs: [legFL, legFR, legBL, legBR] };
+    }
+
+    const pig = createPigHero();
+    scene.add(pig.root);
+
+    const wolf = createBigWolf();
+    scene.add(wolf.root);
+
+    const guardConfigs = [
+      { x: 24, name: '柴犬隊長', color: 0xe09f3e },
+      { x: 52, name: '哈士奇衛兵', color: 0x8d99ae },
+      { x: 78, name: '貴賓法師', color: 0xe6b87d }
+    ];
+
+    const guards = guardConfigs.map((cfg) => {
+      const model = createDogGuard(cfg.color);
+      model.group.position.set(cfg.x, 0.06, 0);
+      scene.add(model.group);
+      return { ...cfg, mesh: model.group, tail: model.tail, cleared: false, targetZ: 0 };
+    });
+
+    // ======================================================
+    // 4. 滑動調整視角控制（球面座標 yaw / pitch / distance）
+    // ======================================================
+    let camYaw = 0.0;
+    let camPitch = 0.36;
+    let camDistance = 13.0;
+    let isDraggingView = false;
+    let lastPointerX = 0;
+    let lastPointerY = 0;
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      isDraggingView = true;
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!isDraggingView) return;
+      const dx = e.clientX - lastPointerX;
+      const dy = e.clientY - lastPointerY;
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
+
+      camYaw -= dx * 0.0065;
+      camPitch = THREE.MathUtils.clamp(camPitch + dy * 0.0055, 0.08, 1.15);
+    });
+
+    window.addEventListener('pointerup', () => {
+      isDraggingView = false;
+    });
+
+    renderer.domElement.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      camDistance = THREE.MathUtils.clamp(camDistance + e.deltaY * 0.008, 6.5, 24.0);
+    }, { passive: false });
+
+    // ======================================================
+    // 5. 3D 煙火與 3D 閃電特效
+    // ======================================================
+    const sparks = [];
+    const sparkColors = [0xff595e, 0xffca3a, 0x8ac926, 0x1982c4, 0xff99c8];
+    const sparkGeo = new THREE.SphereGeometry(0.14, 8, 8);
+
+    function spawn3DFireworks(originX) {
+      const bursts = [
+        new THREE.Vector3(originX - 2, 7.5, -1),
+        new THREE.Vector3(originX + 1.5, 8.8, 1),
+        new THREE.Vector3(originX + 4.5, 7.0, -0.5)
+      ];
+      bursts.forEach((center) => {
+        for (let i = 0; i < 36; i++) {
+          const col = sparkColors[Math.floor(Math.random() * sparkColors.length)];
+          const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 1 });
+          const mesh = new THREE.Mesh(sparkGeo, mat);
+          mesh.position.copy(center);
+
+          const theta = Math.random() * Math.PI * 2;
+          const phi = Math.random() * Math.PI;
+          const speed = 2.5 + Math.random() * 5.5;
+          const vel = new THREE.Vector3(
+            Math.sin(phi) * Math.cos(theta) * speed,
+            Math.cos(phi) * speed + 1.5,
+            Math.sin(phi) * Math.sin(theta) * speed
+          );
+
+          scene.add(mesh);
+          sparks.push({ mesh, mat, vel, life: 1.4 });
+        }
+      });
+    }
+
+    let lightningBolt = null;
+    let lightningLife = 0;
+
+    function trigger3DLightning(targetX) {
+      if (lightningBolt) {
+        scene.remove(lightningBolt);
+        lightningBolt.geometry.dispose();
+      }
+      const pts = [];
+      let curX = targetX + (Math.random() - 0.5) * 2.5;
+      let curY = 16;
+      const steps = 7;
+      for (let i = 0; i <= steps; i++) {
+        pts.push(new THREE.Vector3(curX, Math.max(0.1, curY), 0));
+        curX += (Math.random() - 0.5) * 2.2;
+        curY -= 16 / steps;
+      }
+      const geo = new THREE.BufferGeometry().setFromPoints(pts);
+      const mat = new THREE.LineBasicMaterial({ color: 0xfff056 });
+      lightningBolt = new THREE.Line(geo, mat);
+      scene.add(lightningBolt);
+      lightningLife = 0.35;
+      lightningLight.position.set(targetX, 10, 2);
+      lightningLight.intensity = 6;
+    }
+
+    // ======================================================
+    // 6. 遊戲狀態、答錯即重開、追逐判定與結算
+    // ======================================================
+    let state = 'TITLE';
+    let pigX = START_X;
+    let wolfX = START_X - 11;
+    let score = 0;
+    let activeGuardIdx = -1;
+    let animClock = 0;
+    let feedbackTimeout = null;
+
+    const keys = {};
+    window.addEventListener('keydown', (e) => { keys[e.code] = true; });
+    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+    const titlePanel = document.getElementById('title-panel');
+    const quizPanel = document.getElementById('quiz-panel');
+    const endPanel = document.getElementById('end-panel');
+    const endTitle = document.getElementById('end-title');
+    const endScore = document.getElementById('end-score');
+    const endMessage = document.getElementById('end-message');
+    const scoreText = document.getElementById('score-text');
+    const timeText = document.getElementById('time-text');
+    const feedbackEl = document.getElementById('feedback');
+
+    function showFeedback(text, colorHex) {
+      feedbackEl.textContent = text;
+      feedbackEl.style.color = colorHex;
+      feedbackEl.style.opacity = '1';
+      clearTimeout(feedbackTimeout);
+      feedbackTimeout = setTimeout(() => {
+        feedbackEl.style.opacity = '0';
+      }, 1700);
+    }
+
+    function updateHUD() {
+      scoreText.textContent = `答對題數：${score} / 3`;
+      const progress = THREE.MathUtils.clamp((pigX - START_X) / (HOME_X - START_X), 0, 1);
+      let period = '早晨';
+      if (progress >= 0.72) period = '夜晚';
+      else if (progress >= 0.35) period = '黃昏';
+      timeText.textContent = `時段：${period}｜← → / A D 移動｜滑鼠拖曳轉視角`;
+    }
+
+    function resetGame() {
+      pigX = START_X;
+      wolfX = START_X - 11;
+      score = 0;
+      activeGuardIdx = -1;
+      pickThreeQuestions();
+
+      guards.forEach((g) => {
+        g.cleared = false;
+        g.targetZ = 0;
+        g.mesh.position.z = 0;
+      });
+
+      pig.root.position.set(pigX, 0.06, 0);
+      pig.root.rotation.y = 0;
+      wolf.root.position.set(wolfX, 0.06, 0);
+
+      updateHUD();
+      endPanel.style.display = 'none';
+      quizPanel.style.display = 'none';
+      titlePanel.style.display = 'none';
+      state = 'PLAY';
+    }
+
+    function openQuiz(guardIdx) {
+      const q = roundQuestions[guardIdx] || questionPool[0];
+      const g = guards[guardIdx];
+      activeGuardIdx = guardIdx;
+      state = 'QUIZ';
+
+      document.getElementById('guard-badge').textContent = `${g.name} 擋住了去路（第 ${guardIdx + 1} / 3 題）`;
+      document.getElementById('question-text').textContent = q.question;
+      document.getElementById('opt-a').textContent = `A. ${q.optA}`;
+      document.getElementById('opt-b').textContent = `B. ${q.optB}`;
+      document.getElementById('opt-c').textContent = `C. ${q.optC}`;
+      quizPanel.style.display = 'flex';
+    }
+
+    document.querySelectorAll('.opt-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (state !== 'QUIZ' || activeGuardIdx < 0) return;
+        const chosen = btn.dataset.key;
+        const q = roundQuestions[activeGuardIdx] || questionPool[0];
+        const g = guards[activeGuardIdx];
+
+        quizPanel.style.display = 'none';
+        activeGuardIdx = -1;
+
+        if (chosen === q.answer) {
+          score += 1;
+          g.cleared = true;
+          g.targetZ = -2.8;
+          spawn3DFireworks(pigX + 2);
+          showFeedback('答對了！3D 煙火慶祝，關主讓路！', '#ffe066');
+          updateHUD();
+          state = 'PLAY';
+        } else {
+          trigger3DLightning(pigX + 1.5);
+          showFeedback('答錯了！遭閃電擊中，無法前進！', '#ff6b6b');
+          finishGame('wrong');
+        }
+      });
+    });
+
+    function finishGame(reason = 'home') {
+      state = 'END';
+      quizPanel.style.display = 'none';
+
+      if (reason === 'wrong') {
+        endTitle.textContent = '答錯啦！無法繼續前進！';
+        endMessage.className = 'encouragement caught';
+        endMessage.textContent = '這題答錯被閃電劈中，闖關中斷了！按下「重新開始」再抽新題目，穩穩答對就能一路往前衝！';
+      } else if (reason === 'caught') {
+        endTitle.textContent = '遊戲結束！被大野狼追到了！';
+        endMessage.className = 'encouragement caught';
+        endMessage.textContent = '別氣餒！大野狼跑得很快，下次善用移動節奏、專心往前衝，一定能安全回到溫暖的家！';
+      } else {
+        endTitle.textContent = '安全回到溫暖的家！';
+        endMessage.className = 'encouragement';
+        if (score === 3) {
+          endMessage.textContent = '太厲害了！三題全對，小豬勇者不只聰明，還把大野狼遠遠甩在後頭，安心在溫暖的家睡覺囉！';
+        } else if (score === 2) {
+          endMessage.textContent = '做得非常棒！順利通過考驗並在夜晚安全回到家，大野狼只能看著家門嘆氣啦！';
+        } else {
+          endMessage.textContent = '辛苦了！你勇敢走到了家，下次再挑戰更高分吧！';
+        }
+      }
+
+      endScore.textContent = `本局成績：答對 ${score} / 3 題`;
+      endPanel.style.display = 'flex';
+    }
+
+    document.getElementById('start-btn').addEventListener('click', resetGame);
+    document.getElementById('restart-btn').addEventListener('click', resetGame);
+
+    // ======================================================
+    // 7. 早晚光影與主動畫迴圈
+    // ======================================================
+    const cMorningSky = new THREE.Color(0x87ceeb);
+    const cSunsetSky = new THREE.Color(0xf2845c);
+    const cNightSky = new THREE.Color(0x141b33);
+    const tempSky = new THREE.Color();
+
+    function updateDayNightLighting(progress) {
+      if (progress < 0.5) {
+        tempSky.lerpColors(cMorningSky, cSunsetSky, progress * 2);
+      } else {
+        tempSky.lerpColors(cSunsetSky, cNightSky, (progress - 0.5) * 2);
+      }
+
+      scene.background = tempSky;
+      scene.fog.color.copy(tempSky);
+
+      const nightFactor = THREE.MathUtils.smoothstep(progress, 0.45, 0.95);
+      dirLight.intensity = THREE.MathUtils.lerp(1.55, 0.35, nightFactor);
+      hemiLight.intensity = THREE.MathUtils.lerp(0.95, 0.42, nightFactor);
+      townWindowMat.emissiveIntensity = THREE.MathUtils.lerp(0.3, 1.55, nightFactor);
+      lampBulbMat.emissiveIntensity = THREE.MathUtils.lerp(0.2, 1.8, nightFactor);
+      houseLight.intensity = THREE.MathUtils.lerp(1.0, 2.8, nightFactor);
+    }
+
+    const clock = new THREE.Clock();
+    tryLoadExternalCSV();
+    updateHUD();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      animClock += dt;
+
+      const progress = THREE.MathUtils.clamp((pigX - START_X) / (HOME_X - START_X), 0, 1);
+      updateDayNightLighting(progress);
+
+      if (state === 'PLAY') {
+        let moveDir = 0;
+        if (keys['ArrowRight'] || keys['KeyD']) moveDir += 1;
+        if (keys['ArrowLeft'] || keys['KeyA']) moveDir -= 1;
+
+        const pigSpeed = 7.6;
+        if (moveDir !== 0) {
+          pigX = THREE.MathUtils.clamp(pigX + moveDir * pigSpeed * dt, START_X, HOME_X);
+          pig.root.rotation.y = moveDir > 0 ? 0 : Math.PI;
+          pig.bodyPivot.position.y = Math.abs(Math.sin(animClock * 13)) * 0.14;
+          pig.legs.forEach((leg, idx) => {
+            const sign = idx % 2 === 0 ? 1 : -1;
+            leg.rotation.z = Math.sin(animClock * 13) * 0.55 * sign;
+          });
+        } else {
+          pig.bodyPivot.position.y = Math.sin(animClock * 3) * 0.03;
+          pig.legs.forEach((leg) => { leg.rotation.z = 0; });
+        }
+
+        const wolfSpeed = 3.85;
+        wolfX += wolfSpeed * dt;
+        wolf.root.position.x = wolfX;
+        wolf.root.position.y = 0.06 + Math.abs(Math.sin(animClock * 11)) * 0.1;
+        wolf.tail.rotation.z = Math.PI * 0.35 + Math.sin(animClock * 14) * 0.22;
+        wolf.legs.forEach((leg, idx) => {
+          const sign = idx % 2 === 0 ? 1 : -1;
+          leg.rotation.z = Math.sin(animClock * 11) * 0.65 * sign;
+        });
+
+        updateHUD();
+
+        if (pigX - wolfX <= 1.75) {
+          finishGame('caught');
+        } else {
+          for (let i = 0; i < guards.length; i++) {
+            if (!guards[i].cleared && Math.abs(pigX - guards[i].x) < 1.55) {
+              openQuiz(i);
+              break;
+            }
+          }
+
+          if (state === 'PLAY' && pigX >= HOME_X - 1.8) {
+            finishGame('home');
+          }
+        }
+      }
+
+      pig.root.position.x = pigX;
+      guards.forEach((g, idx) => {
+        g.mesh.position.z = THREE.MathUtils.lerp(g.mesh.position.z, g.targetZ, 0.1);
+        g.tail.rotation.x = -0.6 + Math.sin(animClock * 8 + idx) * 0.35;
+      });
+
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const s = sparks[i];
+        s.life -= dt;
+        s.vel.y -= 6.5 * dt;
+        s.mesh.position.addScaledVector(s.vel, dt);
+        s.mat.opacity = Math.max(0, s.life / 1.4);
+        if (s.life <= 0) {
+          scene.remove(s.mesh);
+          s.mesh.material.dispose();
+          sparks.splice(i, 1);
+        }
+      }
+
+      if (lightningLife > 0) {
+        lightningLife -= dt;
+        lightningLight.intensity = Math.random() > 0.3 ? 6 : 1;
+        if (lightningLife <= 0 && lightningBolt) {
+          scene.remove(lightningBolt);
+          lightningBolt.geometry.dispose();
+          lightningBolt = null;
+          lightningLight.intensity = 0;
+        }
+      }
+
+      const lookTarget = new THREE.Vector3(pigX + 1.5, 1.8, 0);
+      const horizDist = Math.cos(camPitch) * camDistance;
+      const offsetX = Math.sin(camYaw) * horizDist;
+      const offsetZ = Math.cos(camYaw) * horizDist;
+      const offsetY = Math.sin(camPitch) * camDistance;
+
+      camera.position.lerp(
+        new THREE.Vector3(lookTarget.x + offsetX, Math.max(1.2, lookTarget.y + offsetY), lookTarget.z + offsetZ),
+        0.15
+      );
+      camera.lookAt(lookTarget);
+
+      renderer.render(scene, camera);
+    }
+
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
